@@ -73,6 +73,27 @@ writes a certificate and key for that name. If browsers or the desktop app also 
 address for the same install, list it in
 [`RAKAZO_EXTRA_AUTH_ORIGINS`](./self-host-configuration.md#reaching-rakazo-from-a-second-address).
 
+## Connecting a phone through a WireGuard or IPsec gateway
+
+A server in a private or air-gapped network can be reached through a gateway that runs WireGuard
+or IKEv2 IPsec. iOS builds made with `RAKAZO_IOS_TUNNEL=1` (see
+[Mobile builds](./mobile-release.md#configure-a-build)) keep that tunnel themselves, so no other VPN
+app is needed:
+
+1. In the app, open **Server → Tunnel** and choose **WireGuard** or **IPsec**.
+2. For WireGuard, paste or import the client's `.conf` file from the gateway. Only the routes in
+   `AllowedIPs` go through the tunnel; list the server's subnet rather than `0.0.0.0/0` if the
+   phone should keep its normal internet connection. For IPsec, enter the gateway's address and
+   either a username and password (EAP, with a gateway certificate the phone trusts) or a shared
+   secret. The gateway must accept AES-256, SHA-256 and DH group 14.
+3. Allow the VPN configuration when iOS asks. The tunnel then stays on, and reconnects by itself,
+   until you turn it off on the same screen.
+4. Enter the server's address inside the private network, for example `http://10.20.0.5:5173`,
+   as the server.
+
+The private key and passwords are kept in the iOS keychain on that device only. Other platforms
+use their own system VPN client to reach the same gateway.
+
 ## Desktop "This computer" servers
 
 The server the desktop app runs under **This computer** is loopback-only by default

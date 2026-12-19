@@ -170,6 +170,7 @@ const FULL_WINDOW_ROUTES = new Set([
   "/sign-in",
   "/server",
   "/pair",
+  "/server/tunnel",
   "/image",
   "/computer",
   "/share",
@@ -621,7 +622,7 @@ function LayoutContent() {
                         }}
                       />
                       <Stack.Screen
-                        name="server"
+                        name="server/index"
                         options={{
                           title: t`Server`,
                           // Android formSheet hides the header Save action.
@@ -635,6 +636,15 @@ function LayoutContent() {
                         options={{
                           title: t`Pair with computer`,
                           presentation: Platform.OS === "ios" ? "formSheet" : "card",
+                          sheetAllowedDetents: [0.6, 1],
+                          sheetGrabberVisible: true,
+                        }}
+                      />
+                      <Stack.Screen
+                        name="server/tunnel"
+                        options={{
+                          title: t`Tunnel`,
+                          presentation: "formSheet",
                           sheetAllowedDetents: [0.6, 1],
                           sheetGrabberVisible: true,
                         }}

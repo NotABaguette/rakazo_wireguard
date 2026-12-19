@@ -11,6 +11,7 @@ beforeEach(() => {
   vi.stubEnv("RAKAZO_APPLE_TEAM_ID", undefined);
   vi.stubEnv("RAKAZO_EXPO_PROJECT_ID", undefined);
   vi.stubEnv("RAKAZO_EXPO_OWNER", undefined);
+  vi.stubEnv("RAKAZO_IOS_TUNNEL", undefined);
 });
 
 afterEach(() => {
@@ -325,6 +326,23 @@ describe("mobile app config", () => {
       updates: { url: "https://u.expo.dev/own-project" },
     });
     expect(actual).not.toHaveProperty("owner");
+  });
+
+  it("signs the opt-in tunnel extension under the build's own bundle ID", () => {
+    vi.stubEnv("RAKAZO_IOS_TUNNEL", "1");
+    vi.stubEnv("RAKAZO_IOS_BUNDLE_ID", "dev.example.rakazo");
+    const result = appConfig(context({ ...config, plugins: ["expo-router"] }));
+    expect(result.plugins).toEqual(["expo-router", "./plugins/with-ios-tunnel"]);
+    expect(result.extra?.eas?.build?.experimental?.ios?.appExtensions).toEqual([
+      {
+        targetName: "RakazoTunnel",
+        bundleIdentifier: "dev.example.rakazo.tunnel",
+        entitlements: {
+          "com.apple.developer.networking.networkextension": ["packet-tunnel-provider"],
+          "com.apple.security.application-groups": ["group.dev.example.rakazo"],
+        },
+      },
+    ]);
   });
 
   it("rejects malformed bundle IDs, team IDs, and Expo project IDs", () => {

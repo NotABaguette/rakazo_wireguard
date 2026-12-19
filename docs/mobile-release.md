@@ -31,6 +31,11 @@ your own branded build, use your own Expo and store accounts.
    - `RAKAZO_EXPO_OWNER`: optional Expo account or organization slug (`owner`).
      When omitted alongside `RAKAZO_EXPO_PROJECT_ID`, upstream's `owner` is
      removed so EAS resolves ownership from the project ID.
+   - `RAKAZO_IOS_TUNNEL=1`: adds the [WireGuard and IPsec tunnel](./self-host-clients.md#connecting-a-phone-through-a-wireguard-or-ipsec-gateway)
+     for a server inside a private network. Your App ID needs the Network
+     Extensions capability (a paid Apple Developer account), and the build
+     machine needs Go (`brew install go`; EAS installs it for you). These
+     builds run on devices only.
 
    Keep these variables set for both `expo prebuild` and the native Xcode/EAS
    build (or in a local untracked `.env`), because `expo-constants` evaluates

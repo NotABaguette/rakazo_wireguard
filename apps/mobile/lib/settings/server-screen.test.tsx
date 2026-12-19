@@ -7,7 +7,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { Alert } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import Server from "../../app/server";
+import Server from "../../app/server/index";
 import type * as Endpoint from "../api/endpoint";
 import type * as ThreadFeedback from "../thread/send/thread-feedback";
 import { hasUnsentSends } from "../thread/send/thread-feedback";
@@ -149,6 +149,12 @@ vi.mock("../native/native", () => ({
 vi.mock("../api/saved-servers", () => ({ savedServers: () => saved.list }));
 vi.mock("../api/server-headers", () => ({ serverHeaders: () => server.headers }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../query/screen-query", () => ({ useScreenQuery: () => ({ data: undefined }) }));
+vi.mock("../tunnel/tunnel", () => ({
+  tunnelAvailable: () => false,
+  tunnelRead: { queryKey: ["device", "tunnel"] },
+  useTunnelChanges: () => undefined,
+}));
 vi.mock("../api/user-error", () => ({ errorText: (_: unknown, fallback: string) => fallback }));
 vi.mock("../thread/send/unsent-sends", () => ({ unsentSendsRestored: vi.fn(async () => true) }));
 vi.mock("../thread/send/thread-feedback", async (importOriginal) => ({

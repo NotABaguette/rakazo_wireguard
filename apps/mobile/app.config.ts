@@ -135,8 +135,49 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ],
     };
   }
+  // Opt-in: the WireGuard and IPsec tunnel needs the Network Extensions capability on the App ID
+  // and Go on the build machine, and builds for devices only.
+  if (env("RAKAZO_IOS_TUNNEL") === "1") {
+    result = withIosTunnel(result);
+  }
   return result;
 };
+
+/** Adds the tunnel's plugin and gives EAS the extension's identity to sign it with. */
+function withIosTunnel(config: ExpoConfig): ExpoConfig {
+  const bundleId = config.ios?.bundleIdentifier;
+  if (!bundleId) throw new Error("RAKAZO_IOS_TUNNEL needs ios.bundleIdentifier.");
+  const eas = asRecord(config.extra?.eas) ?? {};
+  const build = asRecord(eas.build) ?? {};
+  const experimental = asRecord(build.experimental) ?? {};
+  const ios = asRecord(experimental.ios) ?? {};
+  const appExtensions = Array.isArray(ios.appExtensions) ? ios.appExtensions : [];
+  const tunnel = {
+    targetName: "RakazoTunnel",
+    bundleIdentifier: `${bundleId}.tunnel`,
+    entitlements: {
+      "com.apple.developer.networking.networkextension": ["packet-tunnel-provider"],
+      "com.apple.security.application-groups": [`group.${bundleId}`],
+    },
+  };
+  return {
+    ...config,
+    plugins: [...(config.plugins ?? []), "./plugins/with-ios-tunnel"],
+    extra: {
+      ...config.extra,
+      eas: {
+        ...eas,
+        build: {
+          ...build,
+          experimental: {
+            ...experimental,
+            ios: { ...ios, appExtensions: [...appExtensions, tunnel] },
+          },
+        },
+      },
+    },
+  };
+}
 
 /** Identifies EAS device profiles and Xcode iOS device Release builds that need a live API URL. */
 function releaseApiUrlContext(): string | null {

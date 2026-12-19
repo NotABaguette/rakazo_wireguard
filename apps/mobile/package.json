@@ -35,7 +35,8 @@
     "ios": "expo run:ios",
     "check": "cross-env EXPO_OFFLINE=1 expo install --check && tsrs --noEmit -p tsconfig.json",
     "test": "vitest run --root ../.. apps/mobile/lib apps/mobile/components",
-    "test:e2e": "maestro test .maestro/smoke.yaml"
+    "test:e2e": "maestro test .maestro/smoke.yaml",
+    "eas-build-pre-install": "[ \"$RAKAZO_IOS_TUNNEL\" != 1 ] || [ \"$EAS_BUILD_PLATFORM\" != ios ] || brew install go"
   },
   "dependencies": {
     "@expo/metro-runtime": "58.0.19",

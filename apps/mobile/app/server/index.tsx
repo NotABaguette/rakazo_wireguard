@@ -5,13 +5,13 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { HeaderRowsEditor } from "../components/integrations/header-rows-editor";
-import { NativeActionButton } from "../components/native/native-action-button";
-import { cancelHeaderOptions, trailingHeaderOptions } from "../components/native/sheet-header";
-import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
-import { LongPressMenu } from "../components/ui/long-press-menu";
-import { currentApiBase } from "../lib/api/api";
-import { forgetSavedServer, resetApiBase, saveApiBase } from "../lib/api/api-server";
+import { HeaderRowsEditor } from "../../components/integrations/header-rows-editor";
+import { NativeActionButton } from "../../components/native/native-action-button";
+import { cancelHeaderOptions, trailingHeaderOptions } from "../../components/native/sheet-header";
+import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { LongPressMenu } from "../../components/ui/long-press-menu";
+import { currentApiBase } from "../../lib/api/api";
+import { forgetSavedServer, resetApiBase, saveApiBase } from "../../lib/api/api-server";
 import {
   apiBaseWarning,
   defaultApiBase,
@@ -19,16 +19,18 @@ import {
   normalizeApiBase,
   probeApiBase,
   usesCustomApiBase,
-} from "../lib/api/endpoint";
-import type { SavedServer } from "../lib/api/saved-servers";
-import { savedServers } from "../lib/api/saved-servers";
-import { serverHeaders } from "../lib/api/server-headers";
-import { errorText } from "../lib/api/user-error";
-import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
-import { useSideInsets } from "../lib/layout/side-insets";
-import { announceToScreenReader } from "../lib/native/announce";
-import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
-import { confirmUnsentSendLoss } from "../lib/thread/send/unsent-send-warning";
+} from "../../lib/api/endpoint";
+import type { SavedServer } from "../../lib/api/saved-servers";
+import { savedServers } from "../../lib/api/saved-servers";
+import { serverHeaders } from "../../lib/api/server-headers";
+import { errorText } from "../../lib/api/user-error";
+import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
+import { useSideInsets } from "../../lib/layout/side-insets";
+import { announceToScreenReader } from "../../lib/native/announce";
+import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
+import { useScreenQuery } from "../../lib/query/screen-query";
+import { confirmUnsentSendLoss } from "../../lib/thread/send/unsent-send-warning";
+import { tunnelAvailable, tunnelRead, useTunnelChanges } from "../../lib/tunnel/tunnel";
 
 export default function ServerScreen() {
   const call = useContext(CallKeyboardContext);
@@ -50,6 +52,15 @@ export default function ServerScreen() {
   const active = useRef(true);
   const saving = useRef(false);
   const removing = useRef(new Set<string>());
+  // A server inside a private network is reached through the tunnel, set up before the address.
+  useTunnelChanges();
+  const tunnel = useScreenQuery(tunnelRead, { enabled: tunnelAvailable() }).data;
+  const tunnelValue =
+    tunnel && tunnel.state !== "none" && tunnel.on
+      ? tunnel.kind === "wireguard"
+        ? t`WireGuard`
+        : t`IPsec`
+      : t`Off`;
 
   useEffect(() => {
     return () => {
@@ -225,6 +236,17 @@ export default function ServerScreen() {
                 chevron="right"
                 onPress={() => router.push("/pair")}
               />
+              {tunnelAvailable() ? (
+                <SettingsRow
+                  accessibilityRole="button"
+                  title={t`Tunnel`}
+                  value={tunnelValue}
+                  disabled={pending}
+                  dimmed={pending}
+                  chevron="right"
+                  onPress={() => router.push("/server/tunnel")}
+                />
+              ) : null}
             </SettingsGroup>
             <SettingsGroup label={t`Recent servers`}>
               {saved
