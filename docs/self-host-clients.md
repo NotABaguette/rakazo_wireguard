@@ -85,7 +85,9 @@ app is needed:
    `AllowedIPs` go through the tunnel; list the server's subnet rather than `0.0.0.0/0` if the
    phone should keep its normal internet connection. For IPsec, enter the gateway's address and
    either a username and password (EAP, with a gateway certificate the phone trusts) or a shared
-   secret. The gateway must accept AES-256, SHA-256 and DH group 14.
+   secret. **Phase 1 and phase 2** sets each phase's encryption, integrity, DH group (PFS group
+   for phase 2) and lifetime to match the gateway; the defaults are AES-256-CBC, SHA-256, group 14
+   and no PFS.
 3. Allow the VPN configuration when iOS asks. The tunnel then stays on, and reconnects by itself,
    until you turn it off on the same screen.
 4. Enter the server's address inside the private network, for example `http://10.20.0.5:5173`,

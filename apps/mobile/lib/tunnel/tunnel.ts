@@ -4,6 +4,7 @@ import { File } from "expo-file-system";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { useEffect } from "react";
 import { queryClient } from "../query/query";
+import type { IpsecProposal } from "./ipsec-proposals";
 import type { Parsed } from "./wg-quick";
 import { parseWgQuick } from "./wg-quick";
 
@@ -17,9 +18,14 @@ export type TunnelStatus =
       /** Kept connected by the system until turned off. */
       on: boolean;
       state: "connected" | "connecting" | "disconnecting" | "disconnected";
+      /** What an IPsec tunnel was saved with, without its secrets. */
+      ipsec?: SavedIpsec;
     };
 
-/** IKEv2. A username signs in with EAP; without one, the shared secret is used. */
+/**
+ * IKEv2. A username signs in with EAP; without one, the shared secret is used. A blank secret
+ * keeps the one already saved for that way of signing in.
+ */
 export type IpsecSettings = {
   server: string;
   remoteId: string;
@@ -27,6 +33,13 @@ export type IpsecSettings = {
   username: string;
   password: string;
   sharedSecret: string;
+  phase1: IpsecProposal;
+  phase2: IpsecProposal;
+};
+
+export type SavedIpsec = Omit<IpsecSettings, "server" | "password" | "sharedSecret"> & {
+  hasPassword: boolean;
+  hasSharedSecret: boolean;
 };
 
 type NativeTunnel = {
@@ -102,13 +115,24 @@ export async function saveWireGuardTunnel(text: string): Promise<Parsed<null>> {
   return { ok: true, value: null };
 }
 
-export async function saveIpsecTunnel(input: IpsecSettings): Promise<Parsed<null>> {
-  const settings = Object.fromEntries(
-    Object.entries(input).map(([key, value]) => [key, key === "password" ? value : value.trim()]),
-  ) as IpsecSettings;
+export async function saveIpsecTunnel(
+  input: IpsecSettings,
+  saved?: SavedIpsec,
+): Promise<Parsed<null>> {
+  const settings: IpsecSettings = {
+    ...input,
+    server: input.server.trim(),
+    remoteId: input.remoteId.trim(),
+    localId: input.localId.trim(),
+    username: input.username.trim(),
+    sharedSecret: input.sharedSecret.trim(),
+  };
   if (!settings.server) return { ok: false, error: t`Enter the gateway's address.` };
-  if (settings.username && !settings.password) return { ok: false, error: t`Enter the password.` };
-  if (!settings.username && !settings.sharedSecret) {
+  if (settings.username) {
+    if (!settings.password && !saved?.hasPassword) {
+      return { ok: false, error: t`Enter the password.` };
+    }
+  } else if (!settings.sharedSecret && !saved?.hasSharedSecret) {
     return { ok: false, error: t`Enter a username and password, or a shared secret.` };
   }
   await module().saveIpsec(settings);

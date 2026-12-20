@@ -14,9 +14,9 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
 import { cancelHeaderOptions, trailingHeaderOptions } from "../../components/native/sheet-header";
+import { IpsecFields } from "../../components/settings/ipsec-fields";
 import {
   SettingsGroup,
-  SettingsInputRow,
   SettingsRow,
   SettingsSwitch,
 } from "../../components/settings/settings-group";
@@ -26,7 +26,8 @@ import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useMobileTokens } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
-import type { IpsecSettings, TunnelKind, TunnelStatus } from "../../lib/tunnel/tunnel";
+import { DEFAULT_PHASE_1, DEFAULT_PHASE_2 } from "../../lib/tunnel/ipsec-proposals";
+import type { IpsecSettings, SavedIpsec, TunnelKind, TunnelStatus } from "../../lib/tunnel/tunnel";
 import {
   pickWgQuickFile,
   removeTunnel,
@@ -44,9 +45,16 @@ const EMPTY_IPSEC: IpsecSettings = {
   username: "",
   password: "",
   sharedSecret: "",
+  phase1: DEFAULT_PHASE_1,
+  phase2: DEFAULT_PHASE_2,
 };
 
-type Draft = { kind: TunnelKind; wireGuard: string; ipsec: IpsecSettings };
+type Draft = {
+  kind: TunnelKind;
+  wireGuard: string;
+  ipsec: IpsecSettings;
+  saved: SavedIpsec | undefined;
+};
 
 /** The tunnel to the private network a self-hosted server sits in, kept on by iOS. */
 export default function TunnelScreen() {
@@ -64,6 +72,8 @@ export default function TunnelScreen() {
   const [ipsec, setIpsec] = useState(EMPTY_IPSEC);
   const [importError, setImportError] = useState<string | null>(null);
   const showForm = status !== undefined && (editing || !configured);
+  // What a blank secret keeps: only when editing the IPsec tunnel already saved.
+  const editingIpsec = editing && kind === "ipsec" ? configured?.ipsec : undefined;
 
   const save = useSave({
     sensitive: true,
@@ -71,7 +81,7 @@ export default function TunnelScreen() {
       const saved =
         draft.kind === "wireguard"
           ? await saveWireGuardTunnel(draft.wireGuard)
-          : await saveIpsecTunnel(draft.ipsec);
+          : await saveIpsecTunnel(draft.ipsec, draft.saved);
       if (!saved.ok) throw new Error(saved.error);
     },
     stale: [tunnelRead.queryKey],
@@ -94,7 +104,21 @@ export default function TunnelScreen() {
 
   function startEditing(tunnel: Exclude<TunnelStatus, { state: "none" }>) {
     setKind(tunnel.kind);
-    setIpsec({ ...EMPTY_IPSEC, server: tunnel.kind === "ipsec" ? tunnel.server : "" });
+    // Secrets are never read back: a blank secret field keeps the saved one.
+    const saved = tunnel.ipsec;
+    setIpsec(
+      saved
+        ? {
+            ...EMPTY_IPSEC,
+            server: tunnel.server,
+            remoteId: saved.remoteId,
+            localId: saved.localId,
+            username: saved.username,
+            phase1: saved.phase1,
+            phase2: saved.phase2,
+          }
+        : EMPTY_IPSEC,
+    );
     save.reset();
     setEditing(true);
   }
@@ -129,7 +153,7 @@ export default function TunnelScreen() {
         ),
         ...trailingHeaderOptions(
           save.pending ? t`Saving…` : t`Save`,
-          () => save.run({ kind, wireGuard, ipsec }),
+          () => save.run({ kind, wireGuard, ipsec, saved: editingIpsec }),
           pending,
         ),
       }
@@ -226,6 +250,7 @@ export default function TunnelScreen() {
               ) : (
                 <IpsecFields
                   value={ipsec}
+                  saved={editingIpsec}
                   disabled={pending}
                   onChange={(value) => {
                     setIpsec(value);
@@ -246,48 +271,6 @@ export default function TunnelScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
-  );
-}
-
-function IpsecFields({
-  value,
-  disabled,
-  onChange,
-}: {
-  value: IpsecSettings;
-  disabled: boolean;
-  onChange: (value: IpsecSettings) => void;
-}) {
-  const { t } = useLingui();
-  const field = (key: keyof IpsecSettings, label: string, secret = false) => (
-    <SettingsInputRow
-      key={key}
-      accessibilityLabel={label}
-      autoCapitalize="none"
-      autoComplete="off"
-      autoCorrect={false}
-      editable={!disabled}
-      onChangeText={(text) => onChange({ ...value, [key]: text })}
-      placeholder={label}
-      secureTextEntry={secret}
-      value={value[key]}
-    />
-  );
-  return (
-    <>
-      <SettingsGroup>
-        {field("server", t`Gateway address`)}
-        {field("remoteId", t`Remote ID (optional)`)}
-        {field("localId", t`Local ID (optional)`)}
-      </SettingsGroup>
-      <SettingsGroup label={t`Username and password`}>
-        {field("username", t`Username`)}
-        {field("password", t`Password`, true)}
-      </SettingsGroup>
-      <SettingsGroup label={t`Or a shared secret`}>
-        {field("sharedSecret", t`Shared secret`, true)}
-      </SettingsGroup>
-    </>
   );
 }
 

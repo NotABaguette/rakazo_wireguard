@@ -2,6 +2,15 @@ import ExpoModulesCore
 import NetworkExtension
 import Security
 
+/// One phase's proposal, by the keys lib/tunnel/ipsec-proposals.ts lists.
+struct Proposal: Record {
+  @Field var encryption: String = "aes256"
+  @Field var integrity: String = "sha256"
+  /// In phase 2, 0 turns perfect forward secrecy off.
+  @Field var dhGroup: Int = 14
+  @Field var lifetimeMinutes: Int = 1440
+}
+
 struct IpsecSettings: Record {
   @Field var server: String = ""
   @Field var remoteId: String = ""
@@ -9,6 +18,8 @@ struct IpsecSettings: Record {
   @Field var username: String = ""
   @Field var password: String = ""
   @Field var sharedSecret: String = ""
+  @Field var phase1: Proposal = Proposal()
+  @Field var phase2: Proposal = Proposal()
 }
 
 /// One tunnel per device, to the network a self-hosted server sits in: WireGuard through the
@@ -43,13 +54,17 @@ public class RakazoTunnelModule: Module {
     AsyncFunction("status") { () async throws -> [String: Any] in
       guard let manager = try await Tunnels.current() else { return ["state": "none"] }
       let status = manager.connection.status
-      return [
+      var result: [String: Any] = [
         "kind": manager is NETunnelProviderManager ? "wireguard" : "ipsec",
         "server": manager.protocolConfiguration?.serverAddress ?? "",
         "on": manager.isOnDemandEnabled || status == .connected || status == .connecting
           || status == .reasserting,
         "state": Tunnels.state(status),
       ]
+      if let ikev2 = manager.protocolConfiguration as? NEVPNProtocolIKEv2 {
+        result["ipsec"] = Proposals.saved(ikev2)
+      }
+      return result
     }
 
     /// `configuration` is the JSON the packet tunnel extension reads; `server` is shown in
@@ -68,29 +83,34 @@ public class RakazoTunnelModule: Module {
 
     AsyncFunction("saveIpsec") { (input: IpsecSettings) async throws in
       guard Tunnels.provider != nil else { throw Tunnels.unavailable }
+      let previous = try await Tunnels.ipsec()?.protocolConfiguration as? NEVPNProtocolIKEv2
       try await Tunnels.removeWireGuard()
       let settings = NEVPNProtocolIKEv2()
       settings.serverAddress = input.server
       settings.remoteIdentifier = input.remoteId.isEmpty ? input.server : input.remoteId
       settings.localIdentifier = input.localId.isEmpty ? nil : input.localId
+      // A blank secret keeps the one saved for the same way of signing in.
       if input.username.isEmpty {
         settings.authenticationMethod = .sharedSecret
-        settings.sharedSecretReference = try Secrets.store(input.sharedSecret, account: "ipsec-secret")
+        settings.sharedSecretReference = try
+          (input.sharedSecret.isEmpty
+          ? Secrets.kept(previous?.sharedSecretReference)
+          : Secrets.store(input.sharedSecret, account: "ipsec-secret"))
         Secrets.delete(account: "ipsec-password")
       } else {
         // EAP: the gateway proves itself with a certificate the device trusts.
         settings.authenticationMethod = .none
         settings.useExtendedAuthentication = true
         settings.username = input.username
-        settings.passwordReference = try Secrets.store(input.password, account: "ipsec-password")
+        settings.passwordReference = try
+          (input.password.isEmpty
+          ? Secrets.kept(previous?.passwordReference)
+          : Secrets.store(input.password, account: "ipsec-password"))
         Secrets.delete(account: "ipsec-secret")
       }
-      // iOS defaults to 3DES and DH group 2, which current gateways refuse.
-      for parameters in [settings.ikeSecurityAssociationParameters, settings.childSecurityAssociationParameters] {
-        parameters.encryptionAlgorithm = .algorithmAES256
-        parameters.integrityAlgorithm = .SHA256
-        parameters.diffieHellmanGroup = .group14
-      }
+      try Proposals.apply(input.phase1, to: settings.ikeSecurityAssociationParameters, phase: 1)
+      try Proposals.apply(input.phase2, to: settings.childSecurityAssociationParameters, phase: 2)
+      settings.enablePFS = input.phase2.dhGroup != 0
       settings.disconnectOnSleep = false
       let manager = NEVPNManager.shared()
       try await manager.loadFromPreferences()
@@ -199,6 +219,71 @@ private enum Tunnels {
   }
 }
 
+/// Maps the proposal keys the app sends to iOS's IKEv2 enums, and back for the saved tunnel.
+private enum Proposals {
+  static let encryption: [String: NEVPNIKEv2EncryptionAlgorithm] = [
+    "aes128": .algorithmAES128,
+    "aes256": .algorithmAES256,
+    "aes128gcm": .algorithmAES128GCM,
+    "aes256gcm": .algorithmAES256GCM,
+    "chacha20poly1305": .algorithmChaCha20Poly1305,
+  ]
+  static let integrity: [String: NEVPNIKEv2IntegrityAlgorithm] = [
+    "sha256": .SHA256,
+    "sha384": .SHA384,
+    "sha512": .SHA512,
+  ]
+  static let groups: [Int: NEVPNIKEv2DiffieHellmanGroup] = [
+    14: .group14,
+    15: .group15,
+    16: .group16,
+    19: .group19,
+    20: .group20,
+    21: .group21,
+    31: .group31,
+  ]
+
+  /// Refuses a key the app does not offer rather than falling back to iOS's weak defaults.
+  static func apply(
+    _ proposal: Proposal, to parameters: NEVPNIKEv2SecurityAssociationParameters, phase: Int
+  ) throws {
+    // Only phase 2 may go without a group, which turns PFS off.
+    guard let encryption = encryption[proposal.encryption],
+      let integrity = integrity[proposal.integrity],
+      groups[proposal.dhGroup] != nil || (phase == 2 && proposal.dhGroup == 0),
+      (10...1440).contains(proposal.lifetimeMinutes)
+    else { throw NEVPNError(.configurationInvalid) }
+    parameters.encryptionAlgorithm = encryption
+    parameters.integrityAlgorithm = integrity
+    // Phase 2 without PFS still needs a valid group; iOS ignores it while PFS is off.
+    parameters.diffieHellmanGroup = groups[proposal.dhGroup] ?? .group14
+    parameters.lifetimeMinutes = Int32(proposal.lifetimeMinutes)
+  }
+
+  static func saved(_ settings: NEVPNProtocolIKEv2) -> [String: Any] {
+    [
+      "remoteId": settings.remoteIdentifier ?? "",
+      "localId": settings.localIdentifier ?? "",
+      "username": settings.username ?? "",
+      "hasPassword": settings.passwordReference != nil,
+      "hasSharedSecret": settings.sharedSecretReference != nil,
+      "phase1": read(settings.ikeSecurityAssociationParameters, pfs: true),
+      "phase2": read(settings.childSecurityAssociationParameters, pfs: settings.enablePFS),
+    ]
+  }
+
+  private static func read(_ parameters: NEVPNIKEv2SecurityAssociationParameters, pfs: Bool)
+    -> [String: Any]
+  {
+    [
+      "encryption": encryption.first { $0.value == parameters.encryptionAlgorithm }?.key ?? "aes256",
+      "integrity": integrity.first { $0.value == parameters.integrityAlgorithm }?.key ?? "sha256",
+      "dhGroup": pfs ? groups.first { $0.value == parameters.diffieHellmanGroup }?.key ?? 14 : 0,
+      "lifetimeMinutes": Int(parameters.lifetimeMinutes),
+    ]
+  }
+}
+
 /// Tunnel secrets live in the keychain, shared through the App Group with the packet tunnel
 /// extension; the VPN configuration holds only persistent references to them.
 private enum Secrets {
@@ -229,7 +314,15 @@ private enum Secrets {
     return data
   }
 
-  static func delete(account: String) {
+  /// The reference already saved, when the person left the secret blank to keep it.
+  static func kept(_ reference: Data?) throws -> Data {
+    guard let reference,
+      SecItemCopyMatching([kSecValuePersistentRef: reference] as CFDictionary, nil) == errSecSuccess
+    else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(errSecItemNotFound)) }
+    return reference
+  }
+
+    static func delete(account: String) {
     SecItemDelete(query(account) as CFDictionary)
   }
 }

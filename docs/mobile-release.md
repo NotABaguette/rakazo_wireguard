@@ -63,6 +63,26 @@ Before submission, verify the production API, account deletion, sign-in,
 notifications, store privacy answers, age rating, screenshots, support page,
 and review account on a physical device.
 
+## Build an .ipa in GitHub Actions
+
+The `ios-ipa` workflow builds an `.ipa` on a macOS runner with Xcode 27. Run it from the Actions
+tab and download the artifact. Set the `EXPO_PUBLIC_API_URL` repository variable, or pass
+`api_url`, to an `https://` default server; people can still choose another server in the app.
+Leave **tunnel** on to include the [WireGuard and IPsec tunnel](./self-host-clients.md#connecting-a-phone-through-a-wireguard-or-ipsec-gateway).
+
+- **Signed:** set the `RAKAZO_IOS_BUNDLE_ID` and `RAKAZO_APPLE_TEAM_ID` variables, and the
+  `IOS_SIGNING_P12` (base64 of a `.p12` exported from Keychain Access holding both your
+  *Apple Development* and *Apple Distribution* identities), `IOS_SIGNING_P12_PASSWORD`,
+  `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY` secrets. The API key needs the App Manager
+  or Admin role so Xcode can register the App IDs, their capabilities and profiles. Choose
+  `release-testing` for ad hoc installs on devices registered to your team, or
+  `app-store-connect` for TestFlight.
+- **Unsigned:** without those, the workflow packages an `-UNSIGNED.ipa` for you to sign with your
+  own tools. The tunnel needs a signature that grants the Network Extensions entitlements.
+
+If GitHub's `xcode-27` runner is not available to your repository, set the `IOS_RUNNER` variable
+to another macOS runner with Xcode 27, such as a self-hosted Mac.
+
 ## Release
 
 Bump `expo.version` in `apps/mobile/app.json` when native code changes (see
